@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zıt Anlamlı Kelime Balon Oyunu</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Quicksand -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Quicksand', sans-serif;
+            background-color: #f3f4f6; /* Hafif gri arka plan */
+            overflow: hidden;
+            touch-action: manipulation;
+        }
+
+        #game-container {
+            background-color: #ffffff;
+        }
+
+        /* Çizgili Türkçe defteri kağıdı arka planı */
+        #game-area {
+            background-color: #fff;
+            background-image:
+                linear-gradient(#e0f2fe 1px, transparent 1px);  /* Sadece ince mavi YATAY çizgiler */
+            background-size: 28px 28px;
+            background-position: -1px 0px;
+            border-top: 2px solid #f87171; /* Defterin kırmızı üst çizgisi */
+        }
+
+        /* Balon Stili */
+        .balloon {
+            position: absolute;
+            bottom: -150px;
+            width: 100px;
+            height: 120px;
+            background: radial-gradient(circle at 70% 30%, white 5%, rgba(255,255,255,0.5) 15%, transparent 100%);
+            border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+            font-size: 1.1rem;
+            font-weight: 600;
+            color: #1f2937;
+            text-shadow: 1px 1px 2px rgba(255, 255, 255, 0.3);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            padding-bottom: 20px;
+            cursor: pointer;
+            user-select: none;
+            filter: drop-shadow(3px 3px 6px rgba(0,0,0,0.2));
+            transition: transform 0.2s ease, opacity 0.2s ease;
+            z-index: 5;
+        }
+
+        /* Balon İpi */
+        .balloon::after {
+            content: '';
+            position: absolute;
+            bottom: -30px;
+            left: 50%;
+            width: 1px;
+            height: 30px;
+            background: #9ca3af;
+            transform: translateX(-50%);
+        }
+
+        @keyframes floatUp {
+            from {
+                bottom: -150px;
+                transform: translateX(0) rotate(0deg);
+            }
+            to {
+                bottom: 110vh;
+                transform: translateX(var(--sway, 0)) rotate(var(--rotate, 0deg));
+            }
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0) rotate(var(--rotate-orig, 0deg)); }
+            20% { transform: translateX(-8px) rotate(calc(var(--rotate-orig, 0deg) - 2deg)); }
+            40% { transform: translateX(8px) rotate(calc(var(--rotate-orig, 0deg) + 2deg)); }
+            60% { transform: translateX(-8px) rotate(calc(var(--rotate-orig, 0deg) - 2deg)); }
+            80% { transform: translateX(8px) rotate(calc(var(--rotate-orig, 0deg) + 2deg)); }
+        }
+
+        .shake {
+            animation: shake 0.4s ease-in-out;
+        }
+
+        .pop {
+            transform: scale(1.2) !important;
+            opacity: 0 !important;
+        }
+
+        #modal {
+            transition: opacity 0.3s ease;
+        }
+        
+        /* Doğru/Yanlış Geri Bildirim Kutusu */
+        #feedback-box {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0.8);
+            padding: 1rem 2rem;
+            border-radius: 0.75rem;
+            font-size: 2.5rem; /* 40px */
+            font-weight: 700;
+            color: white;
+            z-index: 30;
+            opacity: 0;
+            pointer-events: none;
+            transition: all 0.2s ease-out;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+        }
+
+        #feedback-box.show {
+            opacity: 1;
+            transform: translate(-50%, -50%) scale(1);
+        }
+
+        #feedback-box.correct {
+            background-color: rgba(34, 197, 94, 0.9); /* Yeşil */
+            border: 4px solid rgba(255, 255, 255, 0.5);
+        }
+
+        #feedback-box.wrong {
+            background-color: rgba(239, 68, 68, 0.9); /* Kırmızı */
+            border: 4px solid rgba(255, 255, 255, 0.5);
+        }
+
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen">
+
+    <!-- Oyun Alanı Kapsayıcısı -->
+    <div id="game-container" class="relative w-full max-w-lg h-[100dvh] overflow-hidden shadow-2xl">
+        
+        <!-- Üst Bilgi Paneli (Puan, Can) -->
+        <header class="absolute top-0 left-0 right-0 z-10 p-4 bg-white/80 backdrop-blur-sm shadow-md rounded-b-xl m-2">
+            <div class="flex justify-between items-center text-gray-700">
+                <div id="score-display" class="text-xl font-bold">Puan: 0</div>
+                <div id="lives-display" class="text-xl font-bold flex gap-1 items-center">
+                    <span class="hidden sm:inline">Can:</span>
+                    <span id="hearts">❤️❤️❤️❤️</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Hedef Kelime Alanı -->
+        <div id="target-word-container" class="absolute top-24 left-0 right-0 z-10 flex justify-center items-center px-4">
+            <div id="target-word-card" class="bg-white text-gray-800 p-5 px-10 rounded-lg shadow-xl border-2 border-gray-200 transform -rotate-3 transition-all duration-300">
+                <span class="text-sm text-gray-600 block text-center">Bu kelimenin zıt anlamlısı:</span>
+                <h2 id="target-word" class="text-5xl font-bold tracking-tight text-indigo-600 text-center">BAŞLA</h2>
+            </div>
+        </div>
+
+        <!-- Balonların Çıkacağı Oyun Alanı (Defter Temalı) -->
+        <div id="game-area" class="absolute inset-0 w-full h-full pt-48">
+            <!-- Balonlar JS ile buraya eklenecek -->
+        </div>
+
+        <!-- Doğru/Yanlış Uyarısı -->
+        <div id="feedback-box"></div>
+
+        <!-- Modal (Başlangıç / Oyun Bitti Ekranı) -->
+        <div id="modal" class="absolute inset-0 z-20 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+            <div class="bg-white p-8 rounded-2xl shadow-xl text-center w-11/12 max-w-sm">
+                <h2 id="modal-title" class="text-3xl font-bold text-gray-800 mb-4">Balon Patlatma Oyunu!</h2>
+                <p id="modal-description" class="text-lg text-gray-600 mb-6">Doğru zıt anlamlı kelimenin balonunu patlat!</p>
+                <p id="final-score" class="text-4xl font-bold text-green-600 mb-6 hidden"></p>
+                <button id="start-button" class="w-full bg-blue-600 text-white text-2xl font-bold py-4 rounded-lg shadow-lg transition-all duration-200 hover:bg-blue-700 hover:scale-105 active:scale-100">
+                    BAŞLA
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- DÜZELTME: Script'i </body> etiketinden hemen önceye aldık ve DOMContentLoaded'i kaldırdık -->
+    <script>
+        // DOM Elementleri
+        const gameContainer = document.getElementById('game-container');
+        const scoreDisplay = document.getElementById('score-display');
+        const heartsDisplay = document.getElementById('hearts');
+        const targetWordDisplay = document.getElementById('target-word');
+        const gameArea = document.getElementById('game-area');
+        const modal = document.getElementById('modal');
+        const modalTitle = document.getElementById('modal-title');
+        const modalDescription = document.getElementById('modal-description');
+        const finalScore = document.getElementById('final-score');
+        const startButton = document.getElementById('start-button');
+        const feedbackBox = document.getElementById('feedback-box'); // Geri bildirim kutusu
+
+        // Kelime Çiftleri
+        const wordPairs = [
+            { soru: "UZUN", cevap: "KISA", diger: ["İNCE", "GENİŞ", "BÜYÜK"] },
+            { soru: "ÖNCE", cevap: "SONRA", diger: ["İLK", "ŞİMDİ", "GEÇ"] },
+            { soru: "YAVAŞ", cevap: "HIZLI", diger: ["DURGUN", "TEMBEL", "AĞIR"] },
+            { soru: "ALT", cevap: "ÜST", diger: ["YUKARI", "AŞAĞI", "YAN"] },
+            { soru: "SABAH", cevap: "AKŞAM", diger: ["GECE", "GÜNDÜZ", "ÖĞLEN"] },
+            { soru: "TEMİZ", cevap: "KİRLİ", diger: ["PİS", "PAK", "DÜZENLİ"] },
+            { soru: "AÇIK", cevap: "KAPALI", diger: ["KİLİTLİ", "BOŞ", "DOLU"] },
+            { soru: "KOLAY", cevap: "ZOR", diger: ["GÜÇ", "BASİT", "HAFİF"] },
+            { soru: "DOĞRU", cevap: "YANLIŞ", diger: ["YALAN", "EĞRİ", "HATALI"] },
+            { soru: "İLERİ", cevap: "GERİ", diger: ["SAĞ", "SOL", "ÖN"] },
+            { soru: "SERT", cevap: "YUMUŞAK", diger: ["KATI", "GÜÇLÜ", "TAŞ"] },
+            { soru: "YAZ", cevap: "KIŞ", diger: ["BAHAR", "SOĞUK", "SICAK"] },
+            { soru: "ÇALIŞKAN", cevap: "TEMBEL", diger: ["USLU", "ZEKİ", "YAVAŞ"] },
+            { soru: "BARIŞ", cevap: "SAVAŞ", diger: ["KAVGA", "DOSTLUK", "ANLAŞMA"] },
+            { soru: "İHTİYAR", cevap: "GENÇ", diger: ["YAŞLI", "ESKİ", "BÜYÜK"] }
+        ];
+
+        // Balon Renkleri
+        const balloonColors = [
+            'bg-blue-400', 'bg-red-400', 'bg-green-400', 'bg-yellow-400',
+            'bg-pink-400', 'bg-purple-400', 'bg-orange-400'
+        ];
+
+        // Oyun Değişkenleri
+        let score = 0;
+        let lives = 4;
+        let currentWordPair = null;
+        let isGameRunning = false;
+        let shuffledPairs = [];
+        let questionLock = false; // Cevaplar arası bekleme için kilit
+
+        // Olay İzleyiciler
+        if(startButton) {
+            startButton.addEventListener('click', startGame);
+        } else {
+            console.error("Başlatma butonu bulunamadı!");
+            // Acil durum: Kullanıcıya hata göster
+            document.body.innerHTML = '<h1 style="color: red; font-family: sans-serif; text-align: center; padding-top: 50px;">HATA: Oyun başlatılamadı. Lütfen tekrar deneyin.</h1>';
+        }
+
+        // Oyunu Başlat
+        function startGame() {
+            score = 0;
+            lives = 4;
+            isGameRunning = true;
+            questionLock = false;
+            shuffledPairs = [...wordPairs].sort(() => 0.5 - Math.random());
+
+            updateScoreUI();
+            updateLivesUI();
+
+            modal.classList.add('hidden', 'opacity-0');
+            modalDescription.classList.remove('hidden');
+            finalScore.classList.add('hidden');
+
+            nextQuestion();
+        }
+
+        // Oyunu Bitir
+        function endGame() {
+            isGameRunning = false;
+            questionLock = true; // Oyun bittiğinde yeni soru gelmesin
+            gameArea.innerHTML = ''; 
+
+            modalTitle.textContent = 'Oyun Bitti!';
+            modalDescription.classList.add('hidden');
+            finalScore.textContent = `Puanınız: ${score}`;
+            finalScore.classList.remove('hidden');
+            startButton.textContent = 'Yeniden Başla';
+            modal.classList.remove('hidden', 'opacity-0');
+        }
+
+        // Geri Bildirim Göster
+        function showFeedback(message, type) {
+            feedbackBox.textContent = message;
+            feedbackBox.className = type === 'correct' ? 'correct' : 'wrong';
+            feedbackBox.classList.add('show');
+
+            // 1 saniye sonra geri bildirimi gizle
+            setTimeout(() => {
+                feedbackBox.classList.remove('show');
+            }, 1000);
+        }
+
+        // Bir Sonraki Soruya Geç
+        function nextQuestion() {
+            // Düzeltme: Soru kilidi kontrolünü buradan kaldırdık (önceki hatayı çözmüştük)
+            if (!isGameRunning) return; 
+            
+            questionLock = true; // Yeni soru gelene kadar kilitle
+            gameArea.innerHTML = ''; // Önceki balonları temizle
+
+            if (shuffledPairs.length === 0) {
+                shuffledPairs = [...wordPairs].sort(() => 0.5 - Math.random());
+            }
+
+            currentWordPair = shuffledPairs.pop();
+            targetWordDisplay.textContent = currentWordPair.soru;
+
+            let options = [currentWordPair.cevap, ...currentWordPair.diger];
+            options.sort(() => 0.5 - Math.random());
+
+            options.forEach((option, index) => {
+                setTimeout(() => {
+                    if (isGameRunning) createBalloon(option);
+                }, index * 800);
+            });
+            
+            // Balonların çıkması için kilidi 1 saniye sonra aç
+            setTimeout(() => {
+                questionLock = false; 
+            }, 1000); 
+        }
+
+        // Balon Oluştur
+        function createBalloon(text) {
+            const balloon = document.createElement('div');
+            balloon.className = 'balloon';
+            balloon.textContent = text;
+
+            const color = balloonColors[Math.floor(Math.random() * balloonColors.length)];
+            balloon.classList.add(color);
+
+            const xPos = Math.random() * 70 + 10;
+            balloon.style.left = `${xPos}%`;
+
+            const duration = Math.random() * 5 + 8;
+            const sway = (Math.random() - 0.5) * 80;
+            const rotate = (Math.random() - 0.5) * 15;
+            balloon.style.setProperty('--sway', `${sway}px`);
+            balloon.style.setProperty('--rotate', `${rotate}deg`);
+            balloon.style.setProperty('--rotate-orig', `${rotate}deg`);
+            
+            balloon.style.animation = `floatUp ${duration}s linear`;
+            
+            // Hem mobil (touchstart) hem de masaüstü (click) için olaylar
+            const clickHandler = (e) => {
+                if (e.type === 'touchstart') e.preventDefault(); // Kaydırmayı engelle
+                checkAnswer(balloon, text);
+            };
+            
+            balloon.addEventListener('touchstart', clickHandler, { passive: false });
+            balloon.addEventListener('click', clickHandler);
+            
+            balloon.addEventListener('animationend', () => {
+                // Doğru balon patlamadan kaçırıldıysa
+                if (isGameRunning && !questionLock && !balloon.classList.contains('pop') && text === currentWordPair.cevap) {
+                    lives--;
+                    updateLivesUI();
+                    showFeedback("KAÇIRDIN!", 'wrong');
+                    if (lives <= 0) {
+                        endGame();
+                    } else {
+                        setTimeout(nextQuestion, 1200); // Geri bildirimi görüp yeni soruya geç
+                    }
+                }
+                if(balloon) balloon.remove();
+            });
+
+            gameArea.appendChild(balloon);
+        }
+
+        // Cevabı Kontrol Et
+        function checkAnswer(balloon, text) {
+            if (questionLock) return; // Kilitliyse işlem yapma
+            questionLock = true; // Cevap verildi, kilitle
+
+            if (text === currentWordPair.cevap) {
+                // DOĞRU
+                score += 10;
+                updateScoreUI();
+                popBalloon(balloon);
+                showFeedback("DOĞRU!", 'correct');
+                setTimeout(nextQuestion, 1200); // 1.2 saniye bekle
+            } else {
+                // YANLIŞ
+                lives--;
+                updateLivesUI();
+                shakeBalloon(balloon);
+                showFeedback("YANLIŞ!", 'wrong');
+                if (lives <= 0) {
+                    setTimeout(endGame, 1200); // 1.2 saniye bekle
+                } else {
+                    setTimeout(nextQuestion, 1200); // 1.2 saniye bekle
+                }
+            }
+        }
+        
+        function popBalloon(balloon) {
+            balloon.classList.add('pop');
+            setTimeout(() => {
+                if (balloon) balloon.remove();
+            }, 200);
+        }
+
+        function shakeBalloon(balloon) {
+            balloon.classList.add('shake');
+            setTimeout(() => {
+                if (balloon) balloon.classList.remove('shake');
+            }, 400);
+        }
+
+        function updateScoreUI() {
+            scoreDisplay.textContent = `Puan: ${score}`;
+        }
+
+        function updateLivesUI() {
+            heartsDisplay.textContent = '❤️'.repeat(lives) + '🤍'.repeat(4 - lives);
+        }
+    </script>
+</body>
+</html>
+
